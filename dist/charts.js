@@ -1,8 +1,8 @@
 "use strict";
 
 const Charts = (() => {
-  const teal = "#75e0cf", amber = "#f3c572", blue = "#a9bcff", red = "#ffa99b";
-  const ink = "#b6c7c4", grid = "#324447", ground = "#101719";
+  const teal = "#57e8e7", amber = "#f3c572", blue = "#c1a5ff", red = "#ffa99b";
+  const ink = "#b6c7c4", grid = "#38364d", ground = "#131322";
   const number = new Intl.NumberFormat("ru-RU", {maximumFractionDigits: 4});
   const format = value => Number.isFinite(value) ? number.format(value) : "—";
   const escape = value => String(value).replace(/[&<>"']/g, chr =>

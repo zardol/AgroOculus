@@ -55,8 +55,6 @@ const eventNames = {
   dry: "Подсыхание посевов",
   dropout: "Потеря кадра",
 };
-const staticHosting = document.documentElement.dataset.hosting === "static" || location.protocol === "file:";
-const qwenSite = "https://mezha-field-journal-kz04.tealblossom8.chatgpt.site/";
 const { icon, art } = Instruments;
 const el = (id) => document.getElementById(id);
 const nf = (n, d = 2) =>
@@ -97,15 +95,8 @@ let run = SurveyLab.createRun(kind),
   routeError = "",
   coordinates = null,
   speed = 1;
-let scenario = { kind: "clear", cell: "C5", intensity: 1 },
-  origin = "Учебные условия",
-  eventNote = "На секторе C5 ясная погода.",
-  eventError = "",
-  eventRequest = null;
-let report = null,
-  reportError = "",
-  reportRequest = null,
-  shot = null,
+let scenario = { kind: "clear", cell: "C5", intensity: 1 };
+let shot = null,
   evaluated = null,
   archiveView = "clean";
 let showCursor = true,
@@ -115,7 +106,6 @@ let showCursor = true,
   tourPointed = false,
   tourClick = false,
   tourText = "",
-  waitFor = null,
   visibleFocus = null;
 const visited = new Set(),
   events = [];
@@ -223,7 +213,7 @@ function controls() {
       '<button id="' +
       id +
       '" class="' +
-      (guided ? "primary" : "") +
+      (guided && stage ? "primary" : "") +
       '" aria-pressed="' +
       active +
       '" title="' +
@@ -235,6 +225,7 @@ function controls() {
     );
   };
   el("toolbar").innerHTML =
+    (!stage ? '<button class="primary" id="launch-flight">'+icon("play")+'Запустить полёт</button>' : "")+
     modeButton("demo", "Запустить демо", true) +
     modeButton("auto", "Автопрогон", false) +
     '<button id="manual" aria-pressed="' +
@@ -247,7 +238,7 @@ function controls() {
       String(speed),
     ) +
     "</select></label>" +
-    '<div class="stage-tools">' +
+    '<div class="stage-tools"><a class="pr-link" href="practice.html">Практикум · рис. 2 ↗</a><a class="pr-link" href="field-report.pdf">Отчёт PDF ↗</a>' +
     (stage === 0 || stage === 3
       ? '<a id="open-flight-algorithm" href="flight-algorithm.html" target="_blank" rel="noopener">Блок-схема полёта <span aria-hidden="true">↗</span><span class="sr"> (в новой вкладке)</span></a>'
       : "") +
@@ -260,7 +251,7 @@ function nav() {
     '<div class="mobile-nav"><label for="quick">Перейти к</label><select id="quick">' +
     opts(
       [
-        ["0", "Схема обследования"],
+        ["0", "Обзор поля"],
         ...steps.map((s, i) => [String(i + 1), pad(i + 1) + " · " + s[1]]),
       ],
       String(stage),
@@ -271,7 +262,7 @@ function nav() {
     (!stage ? 'aria-current="page"' : "") +
     ">" +
     icon("scheme") +
-    'Схема системы</a><div class="sectionlabel">Этапы работы</div>' +
+    'Обзор поля</a><div class="sectionlabel">Этапы работы</div>' +
     steps
       .map(
         ([id, name], i) =>
@@ -288,10 +279,10 @@ function nav() {
           "</a>",
       )
       .join("") +
-    "</div>";
+    '<a class="nav-item lab-nav" href="practice.html">'+icon("scheme")+'Практикум</a><a class="nav-item" href="field-report.pdf">'+icon("report")+'Отчёт о проекте</a></div>';
 }
 function intro() {
-  const title = stage ? steps[stage - 1][2] : "Схема обследования";
+  const title = stage ? steps[stage - 1][2] : "Обзор поля";
   el("breadcrumb").textContent = stage ? steps[stage - 1][1] : "Обзор";
   document.title = title + " · AgroOculus";
   el("intro").innerHTML =
@@ -302,7 +293,7 @@ function intro() {
     "</h1><p>" +
     (stage
       ? steps[stage - 1][3]
-      : "Как беспилотник обследует рисовое поле и решает, где нужен повторный снимок.") +
+      : "Сырдарьинский район · рисовый чек № 04 · 24 га") +
     "</p>";
 }
 function camFrame(id = "camera", large = false) {
@@ -341,30 +332,10 @@ function camera(o) {
   );
 }
 function eventPanel() {
-  if (staticHosting) {
-    const current = scenario.cell === cell ? scenario.kind : "clear";
-    const options = Object.entries(eventNames).map(([kind, name]) =>
-      '<option value="' + kind + '"' + (kind === current ? " selected" : "") + ">" + name + "</option>");
-    return '<section class="panel event"><div class="event-title">' + icon("sensor") +
-      'Событие в поле</div><div class="fields"><label>Условия для сектора ' + cell +
-      '<select id="local-event">' + options.join("") + '</select></label></div>' +
-      '<p>Выбранные условия меняют сигнал учебной камеры. Генерация сценария доступна после входа владельца.</p>' +
-      '<a class="button" href="' + qwenSite + '#data">Открыть версию с Qwen</a></section>';
-  }
-  return (
-    '<section class="panel event"><div class="event-title">' +
-    icon("sensor") +
-    'Событие в поле</div><p id="event-note" class="' +
-    (eventError ? "warning" : "") +
-    '">' +
-    safe(eventError || eventNote) +
-    '</p><button id="scenario" ' +
-    (eventRequest ? "disabled" : "") +
-    ">" +
-    icon("cycle") +
-    (eventRequest ? "Qwen отвечает…" : "Сценарий от Qwen") +
-    "</button></section>"
-  );
+  const current = scenario.cell === cell ? scenario.kind : "clear";
+  const options = Object.entries(eventNames).map(([kind,name]) =>
+    '<option value="' + kind + '"' + (kind === current ? " selected" : "") + '>' + name + '</option>').join("");
+  return panel("Условия съёмки", '<label>Сектор '+cell+'<select id="local-event">'+options+'</select></label>');
 }
 function diagram() {
   const focus = steps.findIndex((_, i) => !visited.has(i + 1));
@@ -410,22 +381,8 @@ function mapPanel(title, caption) {
   );
 }
 function overview(o) {
-  const idx = steps.findIndex((_, i) => !visited.has(i + 1));
-  const next = idx === -1 ? 0 : idx;
-  return (
-    '<div class="workgrid"><div>' +
-    diagram() +
-    '<div class="panel current">' +
-    icon("pin") +
-    '<div><b>Рисовый чек № 04</b><small>Сырдарьинский район · 24 га · 24 сектора</small></div><a class="button" href="#' +
-    steps[next][0] +
-    '">' +
-    (idx < 0 ? "К началу" : "Открыть этап " + pad(next + 1)) +
-    '</a></div></div><div class="right-stack">' +
-    camera(o) +
-    eventPanel() +
-    "</div></div>"
-  );
+  return '<div class="overview-grid">'+FieldScene.panel()+OverviewPanel.readings(o,cell)+'</div>'+
+    diagram()+'<div class="workgrid secondary-overview"><div>'+camera(o)+'</div><div>'+eventPanel()+'</div></div>';
 }
 function stageData(o) {
   const dataset = archiveView === "raw" ? Field.raw : Field.data.valid;
@@ -449,7 +406,7 @@ function stageData(o) {
         '<div class="actions"><button id="acquire">Получить кадр</button></div>',
     ) +
     eventPanel() +
-    '</div></div><details class="panel wide-panel" id="dataset"><summary>Датасет и очистка · 147 исходных записей</summary><div class="panel-body"><p>24 сектора, шесть съёмок с 3 по 18 июня. Пара каналов Red и NIR показывает отражение красного и ближнего инфракрасного света. Измерения моделируются. После удаления дубля, нулевого сигнала и значения вне диапазона остаются 144 записи. Коэффициенты отражения получены делением на 10 000.</p><div class="actions"><button id="raw">Исходные</button><button id="clean">Очищенные</button><button id="csv">Скачать CSV</button></div>' +
+    '</div></div><details class="panel wide-panel" id="dataset"><summary>Датасет и очистка · 147 исходных записей</summary><div class="panel-body"><p>24 сектора, шесть съёмок с 3 по 18 июня. Пара каналов Red и NIR показывает отражение красного и ближнего инфракрасного света. Измерения моделируются. После удаления дубля, нулевого сигнала и значения вне диапазона остаются 144 записи. Для перевода в коэффициенты отражения отсчёты датчика делятся на 10 000.</p><div class="actions"><button id="raw">Исходные</button><button id="clean">Очищенные</button><button id="csv">Скачать CSV</button></div>' +
     table(
       ["Сектор", "Июнь", "Red", "NIR", "Широта", "Долгота"],
       dataset.map((r) => [
@@ -525,10 +482,8 @@ function flightStats(t) {
 function stageFlight() {
   return (
     '<div class="workgrid">' +
-    mapPanel(
-      "Движение по полю",
-      "Линия — выбранный маршрут · маркер — экранный беспилотник",
-    ) +
+    '<div>'+FieldScene.panel()+'<details class="flight-plan"><summary>План маршрута</summary>'+
+    mapPanel("План полёта", "Траектория и положение дрона")+'</details></div>' +
     '<div class="right-stack"><section class="panel">' +
     heading("Камера в движении", "Симуляция", "camera") +
     camFrame("fly-cam") +
@@ -740,27 +695,12 @@ function decision(o) {
         nf(limit) +
         '</output><input id="threshold" type="range" min="0.20" max="0.80" step="0.01" value="' +
         limit +
-        '"></label><p>После изменения порога запустите проверку ещё раз. Если камера потеряла сигнал, система запросит новый кадр.</p><div class="actions"><button id="evaluate" '+ (evaluated || eventRequest ? 'disabled' : '') +'>' + (evaluated ? "Решение рассчитано" : "Проверить решение") + "</button></div>",
+        '"></label><p>После изменения порога запустите проверку ещё раз. Если камера потеряла сигнал, система запросит новый кадр.</p><div class="actions"><button id="evaluate" '+ (evaluated ? 'disabled' : '') +'>' + (evaluated ? "Решение рассчитано" : "Проверить решение") + "</button></div>",
     ) +
     eventPanel() +
     '</div></div><section class="panel wide-panel">' +
-    heading("Отчёт об обследовании", staticHosting ? "Выгрузка CSV" : "Qwen Flash", "report") +
-    (staticHosting
-      ? '<div class="panel-body"><p>Нажмите «Проверить решение», затем скачайте показатели этого сектора. Текстовый отчёт Qwen доступен в версии с сервером после входа владельца.</p><div class="actions"><a class="button" href="' + qwenSite + '#decision">Открыть версию с Qwen</a>'
-      : '<div class="panel-body"><p>Qwen получает показатели выбранной экспозиции и объясняет, почему принято такое решение.</p><div class="actions"><button id="report" ' +
-    (!evaluated || eventRequest || reportRequest || !o.available ? "disabled" : "") +
-    ">" +
-    (reportRequest ? "Готовится отчёт…" : "Составить отчёт") +
-    "</button>" +
-    (report ? '<button id="download">Скачать TXT</button>' : "")) +
-    '<button id="export" ' + (evaluated ? "" : "disabled") + '>Скачать показатели CSV</button></div>' +
-    (report || reportError
-      ? '<p class="result-note ' +
-        (reportError ? "warning" : "") +
-        '">' +
-        safe(reportError || report.report) +
-        "</p>"
-      : "") +
+    heading("Журнал измерений", "Сектор " + cell, "report") +
+    '<div class="panel-body"><div class="actions"><button id="download" '+(evaluated?"":"disabled")+'>Скачать протокол TXT</button><button id="export" '+(evaluated?"":"disabled")+'>Скачать показатели CSV</button></div>'+
     '</div></section><details class="panel wide-panel" id="methods"><summary>Обучение и проверка моделей</summary><div class="panel-body"><p>Для проверки табличных моделей отложены наблюдения за 18 июня.</p>' +
     table(
       ["Метод", "Сектор " + cell + " · прогноз", "Проверка"],

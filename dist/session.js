@@ -2,10 +2,6 @@
 const plan = [
   ["#node-1", "Начинаем со снимка рисового поля и двух каналов камеры."],
   [
-    "#scenario",
-    "Qwen выбирает условия этой съёмки. Смотрите, как они изменят сигнал.",
-  ],
-  [
     "#acquire",
     "Получаем пригодный кадр. При потере сигнала камера повторяет запрос.",
   ],
@@ -30,20 +26,12 @@ const plan = [
   ],
   ["#next", "Теперь система определяет, нужен ли контрольный снимок."],
   ["#evaluate", "Сопоставляем индекс, порог и подтверждающие признаки."],
-  [
-    "#report",
-    "Qwen составляет итоговое объяснение по показателям текущего сеанса.",
-  ],
-].filter(([target]) => !staticHosting || (target !== "#scenario" && target !== "#report"));
+];
 let stationView = false;
 let previewSeconds = 0, lastCameraPaint = 0;
 let shownFrame = null, sensorStill = null, analysedStill = null;
 function clearDecision() {
   evaluated = null;
-  report = null;
-  reportError = "";
-  reportRequest?.abort();
-  reportRequest = null;
   shot = null;
 }
 function invalidate() {
@@ -55,9 +43,6 @@ function invalidate() {
 function setCell(id) {
   if (!Field.cells.some((c) => c.id === id) || cell === id) return;
   invalidate();
-  eventRequest?.abort();
-  eventRequest = null;
-  eventError = "";
   attempt = 0;
   cell = id;
   coordinates = null;
@@ -114,6 +99,7 @@ function evaluate() {
     );
 }
 function updateMap() {
+  FieldScene.draw(el("field-scene"),run,cell);
   const c = el("map");
   if (c)
     SurveyLab.draw(c, {
@@ -322,6 +308,12 @@ function render() {
   controls();
   nav();
   intro();
+  document.querySelectorAll('a[href^="#"]').forEach(a=>{
+    const old=a.getAttribute("href").slice(1);
+    const i=old==="overview"?0:steps.findIndex(s=>s[0]===old)+1;
+    if(!i && old!=="overview")return;
+    a.dataset.stageTarget=String(i);a.setAttribute("href",stageURL(i));
+  });
   paintLog();
 }
 let lastFlyCell = "";
@@ -335,9 +327,9 @@ function paintFlightCamera(t, redrawSignals = false) {
   }
 }
 function navigate(i, replace = false) {
-  const hash = i ? steps[i - 1][0] : "overview";
-  if (location.hash !== "#" + hash)
-    history[replace ? "replaceState" : "pushState"](null, "", "#" + hash);
+  const targetURL = stageURL(i);
+  if (new URL(targetURL,location.href).href !== location.href)
+    history[replace ? "replaceState" : "pushState"](null, "", targetURL);
   stage = i;
   stationView = false;
   flying = false;
@@ -347,14 +339,17 @@ function navigate(i, replace = false) {
   el("main").focus({ preventScroll: true });
   window.scrollTo(0, 0);
 }
+function stageURL(i) {
+  if(location.protocol==="file:") return "#"+(i?steps[i-1][0]:"overview");
+  return i ? "stage-"+i+".html" : "./";
+}
 function fromHash() {
-  const hash = location.hash.slice(1),
-    i = steps.findIndex((s) => s[0] === hash);
-  navigate(i < 0 ? 0 : i + 1, true);
+  const hash=location.hash.slice(1), match=location.pathname.match(/stage-([1-7])\.html$/);
+  const i=hash ? steps.findIndex(s=>s[0]===hash)+1 : match ? Number(match[1]) : 0;
+  navigate(i,true);
 }
 function manualMode() {
   tour = "manual";
-  waitFor = null;
   tourText = "";
   flying = false;
   hidePointer();
@@ -400,12 +395,7 @@ function startDemo(guided) {
     render();
     return;
   }
-  eventRequest?.abort();
-  eventRequest = null;
   invalidate();
-  eventError = "";
-  eventNote = "На секторе C5 ясная погода.";
-  origin = "Учебные условия";
   scenario = { kind: "clear", intensity: 1, cell: "C5" };
   cell = "C5";
   limit = 0.45;
@@ -421,7 +411,6 @@ function startDemo(guided) {
   tourIndex = 0;
   tourElapsed = 0;
   tourPointed = false;
-  waitFor = null;
   tourText = guided ? plan[0][1] : "Автопрогон обследования.";
   log(
     guided ? "Демо" : "Авто",
@@ -433,12 +422,6 @@ function startDemo(guided) {
 }
 function planStep(dt) {
   if (tour !== "running") return;
-  if (
-    (waitFor === "event" && eventRequest) ||
-    (waitFor === "report" && reportRequest)
-  )
-    return;
-  waitFor = null;
   if (tourIndex >= plan.length) {
     tour = "manual";
     tourText = "";
@@ -481,121 +464,9 @@ function planStep(dt) {
   } finally {
     tourClick = false;
   }
-  if (selector === "#scenario") waitFor = "event";
-  if (selector === "#report") waitFor = "report";
   tourIndex++;
   tourElapsed = 0;
   tourPointed = false;
-}
-async function requestScenario() {
-  if (eventRequest) return;
-  const ctrl = new AbortController();
-  eventRequest = ctrl;
-  eventError = "";
-  const id = cell,
-    prev = scenario.kind;
-  const timer = setTimeout(() => ctrl.abort("timeout"), 33000);
-  render();
-  try {
-    const res = await fetch("/api/scenario", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Mezha-Scenario": "1" },
-      body: JSON.stringify({ stage: stage || 1, cell: id, previous: prev }),
-      signal: ctrl.signal,
-    });
-    if (!res.headers.get("content-type")?.includes("application/json"))
-      throw Error(
-        "Для связи с Qwen откройте сайт или запустите start-qwen.cmd.",
-      );
-    const s = await res.json();
-    if (!res.ok) throw Error(s.error || "Сервис событий недоступен.");
-    if (
-      !Object.hasOwn(eventNames, s.kind) ||
-      s.cell !== id ||
-      ![1, 2, 3].includes(s.intensity) ||
-      typeof s.note !== "string"
-    )
-      throw Error("Сервис вернул неполное событие.");
-    if (eventRequest !== ctrl || cell !== id) return;
-    invalidate();
-    scenario = s;
-    origin = "Qwen Flash";
-    eventNote = s.note;
-    attempt = 0;
-    log("Qwen", eventNames[s.kind] + " · " + id + " · " + s.note);
-  } catch (e) {
-    if (eventRequest !== ctrl) return;
-    eventError =
-      ctrl.signal.reason === "timeout"
-        ? "Qwen не успел ответить. Можно повторить запрос."
-        : e instanceof TypeError
-          ? "Нет связи с Qwen. Сохранены текущие условия учебного участка."
-          : e.message;
-    log("Связь", eventError);
-  } finally {
-    clearTimeout(timer);
-    if (eventRequest === ctrl) {
-      eventRequest = null;
-      render();
-    }
-  }
-}
-async function requestReport() {
-  if (!evaluated || reportRequest || !sample().available) return;
-  const ctrl = new AbortController();
-  reportRequest = ctrl;
-  reportError = "";
-  report = null;
-  const timer = setTimeout(() => ctrl.abort("timeout"), 33000);
-  const id = cell,
-    threshold = limit,
-    path = [
-      id,
-      Math.round(limit * 100),
-      scenario.kind,
-      scenario.intensity,
-      scenario.cell,
-      attempt,
-    ].join("/");
-  render();
-  try {
-    const res = await fetch("/api/report/" + path, {
-      method: "POST",
-      headers: { "X-Mezha-Report": "1" },
-      signal: ctrl.signal,
-    });
-    if (!res.headers.get("content-type")?.includes("application/json"))
-      throw Error("Для отчёта откройте сайт или запустите start-qwen.cmd.");
-    const data = await res.json();
-    if (!res.ok) throw Error(data.error || "Сервис отчётов недоступен.");
-    if (
-      typeof data.report !== "string" ||
-      data.facts?.сектор !== id ||
-      Math.abs(data.facts.порог - threshold) > 1e-8 ||
-      Math.abs(data.facts.NDVI - sample().ndvi) > 0.00051
-    )
-      throw Error("Показания в отчёте отличаются от выбранного кадра.");
-    if (reportRequest !== ctrl) return;
-    report = data;
-    log("Отчёт", "Получено объяснение Qwen для сектора " + id + ".");
-  } catch (e) {
-    if (reportRequest !== ctrl) return;
-    reportError =
-      ctrl.signal.reason === "timeout"
-        ? "Время ожидания отчёта истекло."
-        : e instanceof TypeError
-          ? "Нет связи с сервисом отчётов."
-          : e.message;
-    log("Связь", reportError);
-  } finally {
-    clearTimeout(timer);
-    if (reportRequest === ctrl) {
-      reportRequest = null;
-      render();
-      if (tour === "running")
-        el("report")?.scrollIntoView({ block: "center", behavior: "instant" });
-    }
-  }
 }
 function resetRoute(k = kind, points = custom) {
   const next = SurveyLab.createRun(k, points);
@@ -645,7 +516,9 @@ function routeFromLink(a) {
     : steps.findIndex((s) => "#" + s[0] === a.hash) + 1;
 }
 document.addEventListener("click", (e) => {
-  const a = e.target.closest("a[href^='#']");
+  const lens=e.target.closest("[data-lens],[data-orbit]");
+  if(lens){FieldScene.control(lens,el("field-scene"),run,cell);return;}
+  const a = e.target.closest("a[data-stage-target], a[href^='#']");
   if (a) {
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
@@ -654,7 +527,7 @@ document.addEventListener("click", (e) => {
       return;
     }
     if (!tourClick) manualMode();
-    navigate(routeFromLink(a));
+    navigate(a.dataset.stageTarget!==undefined ? Number(a.dataset.stageTarget) : routeFromLink(a));
     return;
   }
   if (e.target.id === "map") {
@@ -687,6 +560,11 @@ document.addEventListener("click", (e) => {
     manualMode();
   }
   switch (b.id) {
+    case "launch-flight":
+      manualMode();navigate(3);
+      if(run.finished)resetRoute();
+      flying=true;log("Полёт","Начат проход по маршруту.");render();
+      break;
     case "demo":
     case "auto":
       startDemo(b.id === "demo");
@@ -696,9 +574,6 @@ document.addEventListener("click", (e) => {
       log("Режим", "Управление передано пользователю.");
       if (!stage) navigate(1);
       else render();
-      break;
-    case "scenario":
-      void requestScenario();
       break;
     case "acquire":
       sensorStill = takeVisibleFrame();
@@ -779,6 +654,7 @@ document.addEventListener("click", (e) => {
       break;
     case "detect": {
       const exposure = takeVisibleFrame();
+      if(!exposure?.frame){log("Камера","Изображение отсутствует. Повторите съёмку.");render();break;}
       analysedStill = { ...exposure, boxes: FieldLab.detectCrop(exposure.frame) };
       detected = true;
       stationView = false;
@@ -811,28 +687,16 @@ document.addEventListener("click", (e) => {
       evaluate();
       render();
       break;
-    case "report":
-      void requestReport();
-      break;
     case "download":
-      if (report)
-        download(
-          "AgroOculus-" + cell + "-qwen.txt",
-          [
-            "AgroOculus · обследование рисового поля",
-            "Сектор " +
-              cell +
-              " · " +
-              origin +
-              " · " +
-              eventNames[scenario.kind],
-            "NDVI " + nf(sample().ndvi, 3) + " · порог " + nf(limit),
-            outcome(sample()),
-            "",
-            report.report,
-          ].join("\r\n"),
-          "text/plain;charset=utf-8",
-        );
+      if (evaluated) {
+        const o=evaluated;
+        download("AgroOculus-"+cell+".txt",[
+          "Протокол обследования · сектор "+cell, "Условия — "+eventNames[o.kind],
+          "Red "+nf(o.red,4)+" · NIR "+nf(o.nir,4), "NDVI "+nf(o.ndvi,3)+" · порог "+nf(limit),
+          "Прогноз CNN–LSTM "+nf(o.forecast,3)+" · оценка EKF "+nf(o.filtered,3),
+          outcome(o), o.reason, shot?"Повторная экспозиция · NDVI "+nf(shot.ndvi,3):""
+        ].filter(Boolean).join("\r\n"),"text/plain;charset=utf-8");
+      }
       break;
     case "export": {
       if (!evaluated) break;
@@ -878,12 +742,11 @@ document.addEventListener("change", (e) => {
   const v = e.target.value;
   switch (e.target.id) {
     case "local-event":
-      if (!staticHosting || !Object.hasOwn(eventNames, v)) return;
+      if (!Object.hasOwn(eventNames, v)) return;
       if (tour !== "manual") manualMode();
       invalidate();
       attempt = 0;
       scenario = { kind: v, intensity: 2, cell };
-      origin = "Ручной выбор";
       log("Условия", cell + " · " + eventNames[v] + " · ручной выбор.");
       render();
       el("local-event").focus({ preventScroll: true });
@@ -1005,6 +868,8 @@ window.addEventListener("popstate", () => {
   manualMode();
   fromHash();
 });
+window.addEventListener("hashchange",()=>{if(location.hash && location.protocol!=="file:")fromHash();});
+document.addEventListener("toggle",e=>{if(e.target.matches?.(".flight-plan")&&e.target.open)updateMap();},true);
 window.addEventListener("resize", updateMap);
 el("clock").textContent = clock();
 setInterval(() => {

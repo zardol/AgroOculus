@@ -10,7 +10,7 @@ for (const [url, asset] of assets) {
   const path = join(destination, url.slice(1));
   mkdirSync(dirname(path), { recursive: true });
   let body = asset.body;
-  if (url === "/index.html") {
+  if (url === "/index.html" || /^\/stage-[1-7]\.html$/.test(url)) {
     const html = body.toString("utf8");
     if (!/<html\b/.test(html)) throw new Error("Не найден корневой элемент страницы.");
     body = html.replace(/<html\b/, '<html data-hosting="static"');
